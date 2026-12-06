@@ -27,7 +27,7 @@ const PHASE_BADGES: { num: string; label: string; id: PhaseId }[] = [
   { num: '2', label: 'Produto', id: 'oque' },
   { num: '3', label: 'Diretrizes', id: 'regras' },
   { num: '4', label: 'Arquitetura', id: 'como' },
-  { num: '5', label: 'Interface', id: 'visual' },
+  { num: '5', label: 'Visual & Logo', id: 'visual' },
   { num: '6', label: 'Build & Prompt', id: 'construcao' },
 ]
 
@@ -121,7 +121,8 @@ export function PhaseInicio({
           </div>
           <h2 className="text-xl sm:text-2xl font-bold">Estruture cada camada do software antes do código</h2>
           <p className="text-sm leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }}>
-            A trilha é dividida em <strong style={{ color: 'var(--text-primary)' }}>cinco camadas de especificação</strong> — e na parte de interface você pode delegar o design ao agente de IA se preferir. Ao final, a aba{' '}
+            A trilha é dividida em <strong style={{ color: 'var(--text-primary)' }}>cinco camadas de especificação</strong> — incluindo o estúdio de{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>Visual &amp; Logo (SVG)</strong> com temas prontos e preview ao vivo (ou autonomia para a IA se preferir). Ao final, a aba{' '}
             <strong style={{ color: 'var(--text-primary)' }}>Build &amp; Prompt</strong> consolida o Prompt Inicial Mestre, gera diagramas Mermaid, calcula o Score Anti-Alucinação e exporta um pacote{' '}
             <code className="px-1.5 py-0.5 rounded bg-black/20">.zip</code> já com <code>CLAUDE.md</code>, <code>AGENTS.md</code>, regras de IDE e <code>SKILL.md</code>.
           </p>

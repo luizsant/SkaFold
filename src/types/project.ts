@@ -245,6 +245,35 @@ export interface TrdData {
   security?: SecurityData
 }
 
+export type LogoStyle = 'minimal_geo' | 'monogram' | 'gradient_badge' | 'tech_grid' | 'organic_emblem'
+export type LogoShape = 'rounded_square' | 'circle' | 'squircle' | 'hexagon' | 'shield'
+export type LogoSymbol =
+  | 'layers'
+  | 'spark'
+  | 'rocket'
+  | 'hexagon'
+  | 'bolt'
+  | 'shield'
+  | 'code'
+  | 'compass'
+  | 'flame'
+  | 'cube'
+  | 'pulse'
+  | 'monogram'
+
+export interface LogoSpec {
+  brandName: string
+  tagline: string
+  concept: string
+  style: LogoStyle
+  shape: LogoShape
+  symbol: LogoSymbol
+  backgroundColor: string
+  accentColor: string
+  includeWordmark: boolean
+  usageNotes: string
+}
+
 export interface DesignData {
   letAgentDecide: boolean
   identity: {
@@ -253,6 +282,7 @@ export interface DesignData {
     themeSupport: 'Automático (Claro/Escuro)' | 'Dark-first' | 'Light-first'
     brandVoice: string
   }
+  logo?: LogoSpec
   tokens: {
     primaryColor: string
     accentColor: string

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
   Check,
@@ -10,9 +10,10 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react'
-import { AiStudioModal } from './components/AiStudioModal'
+import { AiCompletionSummary, AiStudioModal } from './components/AiStudioModal'
 import { CoachWidget } from './components/CoachWidget'
 import { ProjectDashboard } from './components/ProjectDashboard'
+import { ToastBanner, ToastNotice } from './components/ToastBanner'
 import { PhaseComo } from './components/phases/PhaseComo'
 import { PhaseConstrucao } from './components/phases/PhaseConstrucao'
 import { PhaseInicio } from './components/phases/PhaseInicio'
@@ -22,6 +23,7 @@ import { PhaseRegras } from './components/phases/PhaseRegras'
 import { PhaseVisual } from './components/phases/PhaseVisual'
 import { useProjectsStore } from './hooks/useProjectsStore'
 import { AppView, PhaseId } from './types/project'
+import { AiAction } from './utils/aiAssistant'
 import { evaluateProjectHealth } from './utils/healthEngine'
 
 export function App() {
@@ -42,6 +44,9 @@ export function App() {
   const [view, setView] = useState<AppView>('planejamento')
   const [phase, setPhase] = useState<PhaseId>('inicio')
   const [aiModalOpen, setAiModalOpen] = useState(false)
+  const [aiModalAction, setAiModalAction] = useState<AiAction>('full_plan')
+  const [toast, setToast] = useState<ToastNotice | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
   const [stepByPhase, setStepByPhase] = useState<Record<PhaseId, string>>({
     inicio: 'overview',
     porque: 'intro',
@@ -54,14 +59,59 @@ export function App() {
 
   const health = useMemo(() => evaluateProjectHealth(activeProject), [activeProject])
 
-  const openPhase = (nextPhase: PhaseId, step?: string) => {
+  const openPhase = useCallback((nextPhase: PhaseId, step?: string) => {
     setView('planejamento')
     setPhase(nextPhase)
     if (step) {
       setStepByPhase((prev) => ({ ...prev, [nextPhase]: step }))
     }
     window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+  }, [])
+
+  const showToast = useCallback((notice: Omit<ToastNotice, 'id'>, durationMs = 7000) => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    setToast({ ...notice, id: Date.now() })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, durationMs)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
+
+  const openAiStudio = useCallback((initialAction: AiAction = 'full_plan') => {
+    setAiModalAction(initialAction)
+    setAiModalOpen(true)
+  }, [])
+
+  const handleAiCompleted = useCallback(
+    (summary: AiCompletionSummary) => {
+      showToast(
+        {
+          title: summary.title,
+          detail: summary.detail,
+          actionLabel: summary.action === 'audit_plan' ? undefined : 'Abrir Prompt Inicial',
+          onAction:
+            summary.action === 'audit_plan'
+              ? undefined
+              : () => {
+                  setAiModalOpen(false)
+                  openPhase('construcao')
+                },
+        },
+        9000
+      )
+    },
+    [openPhase, showToast]
+  )
 
   const coachContextKey = useMemo(() => {
     if (view === 'painel') return 'painel:main'
@@ -110,7 +160,7 @@ export function App() {
     },
     {
       id: 'visual',
-      label: '5 · Interface',
+      label: '5 · Visual & Logo',
       badge: activeProject.design.letAgentDecide
         ? 'IA'
         : `${health.phaseProgress.visual.completed}/${health.phaseProgress.visual.total}`,
@@ -221,7 +271,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setAiModalOpen(true)}
+              onClick={() => openAiStudio('full_plan')}
               className="sk-btn-ghost text-xs py-1.5 px-3"
               style={{ borderColor: 'var(--orange-border)' }}
               title="Assistente IA (BYOK / Ollama Local)"
@@ -304,7 +354,7 @@ export function App() {
                 onUpdateProject={updateProject}
                 onGoPhase={(p) => openPhase(p)}
                 onOpenDashboard={() => setView('painel')}
-                onOpenAiStudio={() => setAiModalOpen(true)}
+                onOpenAiStudio={() => openAiStudio('full_plan')}
                 onLoadPreset={(preset) => {
                   loadPreset(preset)
                   openPhase('inicio')
@@ -374,6 +424,8 @@ export function App() {
                 onSetDocStatus={setDocStatus}
                 onGoPrevPhase={() => openPhase('como', 'revisao')}
                 onGoNextPhase={() => openPhase('construcao')}
+                onOpenAiDesign={() => openAiStudio('suggest_design')}
+                onNotify={(msg) => showToast({ title: msg }, 4000)}
               />
             )}
 
@@ -391,10 +443,16 @@ export function App() {
 
       <AiStudioModal
         open={aiModalOpen}
+        initialAction={aiModalAction}
         onClose={() => setAiModalOpen(false)}
         project={activeProject}
         onUpdateProject={updateProject}
+        onOpenPrompt={() => openPhase('construcao')}
+        onOpenVisual={() => openPhase('visual', 'intro')}
+        onCompleted={handleAiCompleted}
       />
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
       {/* Footer matching reference */}
       <footer

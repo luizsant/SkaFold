@@ -172,7 +172,7 @@ export function PhaseConstrucao({
                 Copie o <strong style={{ color: 'var(--text-primary)' }}>Prompt Inicial Mestre</strong> ou baixe o pacote{' '}
                 <strong style={{ color: 'var(--text-primary)' }}>Agent-Ready (.zip)</strong> já com{' '}
                 <code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.cursor/rules</code>, <code>.windsurfrules</code>,{' '}
-                <code>.agents/skills/*/SKILL.md</code>, <code>.env.example</code> e todos os <code>/docs</code>.
+                <code>.agents/skills/*/SKILL.md</code>, <code>public/logo.svg</code>, <code>.env.example</code> e todos os <code>/docs</code>.
               </p>
             </div>
           </div>

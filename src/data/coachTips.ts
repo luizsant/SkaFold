@@ -251,8 +251,9 @@ export const COACH_TIPS: Record<string, CoachTip[]> = {
   ],
   'visual:intro': [
     {
-      title: 'Etapa 5: Interface & UX',
-      body: 'Defina direção estética, tokens e telas-chave — ou ligue o modo automático para delegar a criação visual ao agente mantendo boas práticas.',
+      title: 'Etapa 5: Estúdio Visual & Logo',
+      body: 'Escolha um Estilo Visual pronto em 1 clique, crie o Logo vetorial em SVG (exportado como public/logo.svg e favicon.svg) e personalize paleta, tipografia e telas.',
+      good: 'Usar um Estilo Visual pronto já configura paleta, fontes e logo coerentes em segundos.',
     },
   ],
   'visual:5.1': [
@@ -263,17 +264,24 @@ export const COACH_TIPS: Record<string, CoachTip[]> = {
   ],
   'visual:5.2': [
     {
+      title: 'Criador de Logo & Marca (SVG)',
+      body: 'Defina nome, slogan, estilo, moldura, símbolo vetorial e cores. O SVG gerado entra automaticamente no Prompt Inicial e no ZIP Agent-Ready em public/logo.svg e public/favicon.svg.',
+      good: 'Teste o preview tanto no fundo escuro quanto no claro antes de baixar ou avançar.',
+    },
+  ],
+  'visual:5.3': [
+    {
       title: 'Design Tokens',
       body: 'Cores, tipografia e raio de bordas claros garantem consistência em todos os componentes gerados.',
     },
   ],
-  'visual:5.3': [
+  'visual:5.4': [
     {
       title: 'Layout & Telas Principais',
       body: 'Mapeie a navegação e as telas essenciais para evitar rotas desnecessárias.',
     },
   ],
-  'visual:5.4': [
+  'visual:5.5': [
     {
       title: 'Componentes & Acessibilidade',
       body: 'Liste interações críticas (modais, filtros, arraste, toasts) e requisitos de contraste/teclado.',
@@ -281,7 +289,7 @@ export const COACH_TIPS: Record<string, CoachTip[]> = {
   ],
   'visual:revisao': [
     {
-      title: 'Fechamento da Interface',
+      title: 'Fechamento de Visual & Logo',
       body: 'Aprove o documento de UI e avance para a etapa Build & Prompt para gerar o pacote final.',
     },
   ],

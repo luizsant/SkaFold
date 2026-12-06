@@ -77,7 +77,7 @@ export function generateAgentsMd(project: SkaFoldProject): string {
 - \`docs/02-PRD.md\` — Jornadas, Requisitos Funcionais (RF-XX), Features MVP e critérios de aceite
 - \`docs/03-CONSTITUICAO.md\` — Princípios, regras de negócio (RN-XX), padrões de código e DoD
 - \`docs/04-TRD.md\` — Arquitetura, estrutura de pastas, dependências, modelo de dados e ADRs
-- \`docs/05-DESIGN.md\` — Tokens visuais, layout, componentes e acessibilidade
+- \`docs/05-DESIGN.md\` — Identidade visual, logo (\`public/logo.svg\` / \`public/favicon.svg\`), tokens, layout e acessibilidade
 - \`docs/08-SEGURANCA.md\` — Classificação de dados (LGPD), RBAC/anti-IDOR e controles OWASP/Docker
 - \`PROMPT_INICIAL.md\` — Prompt mestre consolidado
 

@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bot, CheckCircle2, KeyRound, Loader2, RefreshCw, Sparkles, Square, Wand2, X } from 'lucide-react'
+import {
+  Bot,
+  Check,
+  CheckCircle2,
+  Copy,
+  KeyRound,
+  Loader2,
+  Palette,
+  RefreshCw,
+  Rocket,
+  Sparkles,
+  Square,
+  Wand2,
+  X,
+} from 'lucide-react'
 import { createId } from '../data/presets'
 import { SkaFoldProject } from '../types/project'
 import {
@@ -13,17 +27,32 @@ import {
   loadAiSettings,
   runAuditPlan,
   runFullPlanFromIdea,
+  runSuggestDesign,
   runSuggestPrd,
   runSuggestTrd,
   saveAiSettings,
 } from '../utils/aiAssistant'
 import { captureSnapshot } from '../utils/checkpointDiff'
+import { generateMasterPrompt } from '../utils/promptGenerator'
+
+export interface AiCompletionSummary {
+  action: AiAction
+  title: string
+  detail: string
+  highlights: string[]
+  elapsedMs: number
+  tokens: number
+}
 
 interface AiStudioModalProps {
   open: boolean
+  initialAction?: AiAction
   onClose: () => void
   project: SkaFoldProject
   onUpdateProject: (updater: (prev: SkaFoldProject) => SkaFoldProject) => void
+  onOpenPrompt?: () => void
+  onOpenVisual?: () => void
+  onCompleted?: (summary: AiCompletionSummary) => void
 }
 
 const PROVIDERS: { id: AiProvider; label: string; hint: string }[] = [
@@ -56,16 +85,26 @@ function formatElapsed(ms: number): string {
   return min > 0 ? `${min}m ${String(sec).padStart(2, '0')}s` : `${sec}s`
 }
 
-export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStudioModalProps) {
+export function AiStudioModal({
+  open,
+  initialAction,
+  onClose,
+  project,
+  onUpdateProject,
+  onOpenPrompt,
+  onOpenVisual,
+  onCompleted,
+}: AiStudioModalProps) {
   const [settings, setSettings] = useState<AiSettings>(loadAiSettings)
-  const [action, setAction] = useState<AiAction>('full_plan')
+  const [action, setAction] = useState<AiAction>(initialAction ?? 'full_plan')
   const [idea, setIdea] = useState(project.summary || '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [completion, setCompletion] = useState<AiCompletionSummary | null>(null)
   const [auditResult, setAuditResult] = useState<string | null>(null)
   const [progress, setProgress] = useState<LlmProgress | null>(null)
   const [elapsedMs, setElapsedMs] = useState(0)
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
 
   const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([])
   const [ollamaStatus, setOllamaStatus] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle')
@@ -73,6 +112,21 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
 
   const abortRef = useRef<AbortController | null>(null)
   const runStartRef = useRef<number>(0)
+  const latestTokensRef = useRef<number>(0)
+  const completionRef = useRef<HTMLDivElement | null>(null)
+  const originalTitleRef = useRef<string>(typeof document !== 'undefined' ? document.title : 'SkaFold')
+
+  useEffect(() => {
+    if (open && initialAction) {
+      setAction(initialAction)
+    }
+  }, [open, initialAction])
+
+  useEffect(() => {
+    if (open && !idea.trim() && project.summary.trim()) {
+      setIdea(project.summary)
+    }
+  }, [open, project.summary, idea])
 
   const refreshOllamaModels = useCallback(async (baseUrl: string) => {
     setOllamaStatus('checking')
@@ -105,8 +159,17 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
   }, [loading])
 
   useEffect(() => {
+    if (completion && completionRef.current) {
+      completionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [completion])
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort()
+      if (typeof document !== 'undefined') {
+        document.title = originalTitleRef.current
+      }
     }
   }, [])
 
@@ -130,14 +193,37 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
     abortRef.current?.abort()
   }
 
+  const handleCopyUpdatedPrompt = async () => {
+    await navigator.clipboard.writeText(generateMasterPrompt(project))
+    setCopiedPrompt(true)
+    setTimeout(() => setCopiedPrompt(false), 2200)
+  }
+
+  const flashDocumentTitle = (doneTitle: string) => {
+    if (typeof document === 'undefined') return
+    document.title = doneTitle
+    const restore = () => {
+      document.title = originalTitleRef.current
+      window.removeEventListener('focus', restore)
+    }
+    window.addEventListener('focus', restore)
+    window.setTimeout(restore, 8000)
+  }
+
   const handleRun = async () => {
     setError(null)
-    setSuccessMsg(null)
+    setCompletion(null)
     setAuditResult(null)
     setProgress(null)
     setElapsedMs(0)
+    latestTokensRef.current = 0
     runStartRef.current = Date.now()
     setLoading(true)
+
+    if (typeof document !== 'undefined') {
+      originalTitleRef.current = document.title.replace(/^[⏳✅]\s+[^·]+·\s*/, '') || 'SkaFold'
+      document.title = `⏳ IA escrevendo... · ${originalTitleRef.current}`
+    }
 
     const controller = new AbortController()
     abortRef.current = controller
@@ -145,6 +231,7 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
     const callOptions = {
       signal: controller.signal,
       onProgress: (p: LlmProgress) => {
+        latestTokensRef.current = p.tokens + p.thinkingTokens
         setProgress(p)
         setElapsedMs(p.elapsedMs)
       },
@@ -153,7 +240,21 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
     try {
       if (action === 'audit_plan') {
         const report = await runAuditPlan(settings, project, callOptions)
+        const finalElapsed = Date.now() - runStartRef.current
+        setElapsedMs(finalElapsed)
         setAuditResult(report)
+
+        const doneSummary: AiCompletionSummary = {
+          action: 'audit_plan',
+          title: 'Auditoria concluída com sucesso!',
+          detail: 'A IA finalizou a revisão crítica do seu planejamento e listou os pontos de melhoria abaixo.',
+          highlights: ['Relatório de auditoria pronto', `${report.length.toLocaleString('pt-BR')} caracteres`],
+          elapsedMs: finalElapsed,
+          tokens: latestTokensRef.current,
+        }
+        setCompletion(doneSummary)
+        onCompleted?.(doneSummary)
+        flashDocumentTitle(`✅ Auditoria concluída · ${originalTitleRef.current}`)
         return
       }
 
@@ -165,8 +266,10 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
         patch = await runFullPlanFromIdea(settings, idea.trim(), project, callOptions)
       } else if (action === 'suggest_prd') {
         patch = await runSuggestPrd(settings, project, callOptions)
-      } else {
+      } else if (action === 'suggest_trd') {
         patch = await runSuggestTrd(settings, project, callOptions)
+      } else {
+        patch = await runSuggestDesign(settings, project, callOptions)
       }
 
       onUpdateProject((prev) => ({
@@ -185,10 +288,59 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
         ],
       }))
 
-      setSuccessMsg(
-        'Planejamento preenchido com sucesso! Um Checkpoint automático de segurança foi salvo antes da alteração.'
-      )
+      const finalElapsed = Date.now() - runStartRef.current
+      setElapsedMs(finalElapsed)
+
+      const highlights: string[] = []
+      if (patch.brd) highlights.push('Contexto (BRD)')
+      if (patch.prd) {
+        highlights.push(`${patch.prd.requirements.length} RFs`)
+        highlights.push(`${patch.prd.features.length} Features`)
+      }
+      if (patch.constituicao) highlights.push('Diretrizes & Regras')
+      if (patch.trd) {
+        highlights.push(`Stack + ${patch.trd.dependencies.length} Deps`)
+        if (patch.trd.adrs.length > 0) highlights.push(`${patch.trd.adrs.length} ADRs`)
+      }
+      if (patch.design) {
+        highlights.push('Visual & Logo SVG')
+      }
+      highlights.push('Prompt Inicial atualizado')
+      highlights.push('Checkpoint de segurança salvo')
+
+      const titleMap: Record<Exclude<AiAction, 'audit_plan'>, string> = {
+        full_plan: 'Planejamento & Prompt Inicial concluídos!',
+        suggest_prd: 'PRD (Requisitos & Features) concluído!',
+        suggest_trd: 'Arquitetura, Stack & ADRs concluídos!',
+        suggest_design: 'Identidade Visual & Logo SVG concluídos!',
+      }
+
+      const detailMap: Record<Exclude<AiAction, 'audit_plan'>, string> = {
+        full_plan:
+          'A IA terminou de preencher todas as camadas (incluindo Visual & Logo) e atualizou o Prompt Inicial Mestre. Você já pode abrir ou copiar o prompt!',
+        suggest_prd:
+          'Requisitos funcionais, visão e features do MVP foram aplicados ao projeto e incorporados ao Prompt Inicial.',
+        suggest_trd:
+          'Arquitetura, stack, dependências, modelo de dados e ADRs foram aplicados e atualizados no Prompt Inicial.',
+        suggest_design:
+          'Paleta de cores, tipografia, telas-chave e o logo vetorial em SVG foram preenchidos na Etapa 5 (Visual & Logo) e no Prompt Inicial.',
+      }
+
+      const doneSummary: AiCompletionSummary = {
+        action,
+        title: titleMap[action],
+        detail: detailMap[action],
+        highlights,
+        elapsedMs: finalElapsed,
+        tokens: latestTokensRef.current,
+      }
+      setCompletion(doneSummary)
+      onCompleted?.(doneSummary)
+      flashDocumentTitle(`✅ Concluído! · ${originalTitleRef.current}`)
     } catch (err) {
+      if (typeof document !== 'undefined') {
+        document.title = originalTitleRef.current
+      }
       if (err instanceof DOMException && err.name === 'AbortError') {
         setError('Execução cancelada.')
       } else {
@@ -245,7 +397,7 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
         <div className="sk-card-elevated p-4 space-y-3">
           <div className="flex items-center gap-1.5 text-xs font-bold">
             <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Provedor & Modelo
+            Provedor &amp; Modelo
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -438,9 +590,10 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {(
               [
-                ['full_plan', 'Ideia → Planejamento Completo', 'Preenche todas as 5 fases (BRD, PRD, Regras, TRD e Design) a partir de 1 parágrafo.'],
+                ['full_plan', 'Ideia → Planejamento Completo', 'Preenche todas as 5 fases (BRD, PRD, Regras, TRD, Visual & Logo) a partir de 1 parágrafo.'],
                 ['suggest_prd', 'Gerar RFs & Features (PRD)', 'Lê seu BRD atual e sugere RFs com critérios de aceite e MVP.'],
                 ['suggest_trd', 'Sugerir Stack, Deps & ADRs', 'Lê BRD + PRD e monta arquitetura, pacotes, entidades e ADRs.'],
+                ['suggest_design', 'Gerar Visual & Logo (UI)', 'Cria paleta, tipografia, telas-chave e conceito + símbolo do logo SVG.'],
                 ['audit_plan', 'Auditoria Crítica com IA', 'Aponta pontos cegos, casos de borda e melhorias anti-alucinação.'],
               ] as const
             ).map(([id, title, desc]) => {
@@ -450,7 +603,7 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
                   key={id}
                   type="button"
                   onClick={() => setAction(id)}
-                  className="text-left p-3 rounded-xl border cursor-pointer"
+                  className={`text-left p-3 rounded-xl border cursor-pointer ${id === 'audit_plan' ? 'sm:col-span-2' : ''}`}
                   style={{
                     background: active ? 'var(--accent-soft)' : 'var(--bg-input)',
                     borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
@@ -532,13 +685,105 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
           </div>
         )}
 
-        {successMsg && (
+        {/* Prominent Completion Notice Card */}
+        {completion && (
           <div
-            className="rounded-xl p-3 text-xs border flex items-center gap-2"
-            style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)', color: 'var(--accent)' }}
+            ref={completionRef}
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl p-4 border space-y-3"
+            style={{
+              background: 'var(--success-soft)',
+              borderColor: 'var(--success-border)',
+            }}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{successMsg}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span
+                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ background: 'var(--success-solid)', color: 'var(--success-ink)' }}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                </span>
+                <div>
+                  <div className="text-sm font-extrabold" style={{ color: 'var(--success)' }}>
+                    {completion.title}
+                  </div>
+                  <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                    {completion.detail}
+                  </p>
+                </div>
+              </div>
+              <span
+                className="px-2 py-0.5 rounded-full text-[10px] font-mono shrink-0 border"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--success-border)',
+                  color: 'var(--success)',
+                }}
+              >
+                {formatElapsed(completion.elapsedMs)}
+                {completion.tokens > 0 ? ` · ${completion.tokens} tok` : ''}
+              </span>
+            </div>
+
+            {completion.highlights.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {completion.highlights.map((item) => (
+                  <span
+                    key={item}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Check className="w-3 h-3" style={{ color: 'var(--success)' }} />
+                    {item}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {completion.action !== 'audit_plan' && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {onOpenPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenPrompt()
+                    }}
+                    className="sk-btn-primary text-xs py-2 px-3.5"
+                  >
+                    <Rocket className="w-3.5 h-3.5" />
+                    Abrir Prompt Inicial Mestre
+                  </button>
+                )}
+                {(completion.action === 'full_plan' || completion.action === 'suggest_design') && onOpenVisual && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenVisual()
+                    }}
+                    className="sk-btn-ghost text-xs py-2 px-3"
+                  >
+                    <Palette className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                    Ver Visual &amp; Logo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyUpdatedPrompt}
+                  className="sk-btn-ghost text-xs py-2 px-3"
+                >
+                  {copiedPrompt ? <Check className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedPrompt ? 'Prompt Copiado!' : 'Copiar Prompt'}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -579,7 +824,9 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
               ? progress && progress.tokens > 0
                 ? `Gerando (${progress.tokens} tokens)...`
                 : 'Processando com IA...'
-              : 'Executar Assistente IA'}
+              : completion
+                ? 'Gerar novamente'
+                : 'Executar Assistente IA'}
           </button>
         </div>
       </div>

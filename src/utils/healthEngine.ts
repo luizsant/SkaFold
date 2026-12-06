@@ -110,11 +110,12 @@ export function evaluateProjectHealth(project: SkaFoldProject): ProjectHealthRep
   ]
   const p4Done = p4Checks.filter(Boolean).length
 
-  // Phase 5: Visual (4 steps — or 4/4 when letAgentDecide is true)
+  // Phase 5: Visual & Logo (5 steps — or 5/5 when letAgentDecide is true)
   const p5Checks = project.design.letAgentDecide
-    ? [true, true, true, true]
+    ? [true, true, true, true, true]
     : [
         hasText(project.design.identity.visualTone),
+        Boolean(project.design.logo && (hasText(project.design.logo.brandName) || hasText(project.design.logo.concept))),
         hasText(project.design.tokens.primaryColor) && hasText(project.design.tokens.headingFont),
         hasText(project.design.layout.navigationPattern) || project.design.layout.keyScreens.length > 0,
         hasText(project.design.componentsAndUx.keyComponents) ||
@@ -531,9 +532,9 @@ export function evaluateProjectHealth(project: SkaFoldProject): ProjectHealthRep
       },
       visual: {
         completed: p5Done,
-        total: 4,
-        percent: Math.round((p5Done / 4) * 100),
-        isDone: project.docsMeta.design.status === 'aprovado' || project.design.letAgentDecide || p5Done === 4,
+        total: 5,
+        percent: Math.round((p5Done / 5) * 100),
+        isDone: project.docsMeta.design.status === 'aprovado' || project.design.letAgentDecide || p5Done === 5,
       },
       construcao: {
         completed: p6Done,

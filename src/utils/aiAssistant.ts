@@ -1,8 +1,18 @@
 import { createId } from '../data/presets'
-import { DependencyCategory, MoSCoW, Priority, SkaFoldProject } from '../types/project'
+import {
+  DependencyCategory,
+  DesignData,
+  LogoShape,
+  LogoStyle,
+  LogoSymbol,
+  MoSCoW,
+  Priority,
+  SkaFoldProject,
+} from '../types/project'
+import { formatBrandName, getSafeLogo, LOGO_SHAPES, LOGO_STYLES, LOGO_SYMBOLS } from './logoGenerator'
 
 export type AiProvider = 'ollama' | 'openrouter' | 'gemini' | 'openai' | 'anthropic'
-export type AiAction = 'full_plan' | 'suggest_prd' | 'suggest_trd' | 'audit_plan'
+export type AiAction = 'full_plan' | 'suggest_prd' | 'suggest_trd' | 'suggest_design' | 'audit_plan'
 
 export interface AiSettings {
   provider: AiProvider
@@ -412,6 +422,83 @@ function strArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : []
 }
 
+function validHex(v: unknown, fallback: string): string {
+  return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : fallback
+}
+
+function parseDesignFromJson(
+  rawDesign: unknown,
+  legacyVisualTone: unknown,
+  base: SkaFoldProject,
+  projectName: string
+): DesignData {
+  const d = (rawDesign && typeof rawDesign === 'object' ? rawDesign : {}) as Record<string, unknown>
+  const l = (d.logo && typeof d.logo === 'object' ? d.logo : {}) as Record<string, unknown>
+  const baseLogo = getSafeLogo(base.design, projectName)
+
+  const themeRaw = str(d.themeSupport)
+  const themeSupport: DesignData['identity']['themeSupport'] =
+    themeRaw === 'Dark-first' || themeRaw === 'Light-first' || themeRaw === 'Automático (Claro/Escuro)'
+      ? themeRaw
+      : base.design.identity.themeSupport
+
+  const primaryColor = validHex(d.primaryColor, base.design.tokens.primaryColor)
+  const accentColor = validHex(d.accentColor, base.design.tokens.accentColor)
+
+  const validStyles = LOGO_STYLES.map((s) => s.id)
+  const validShapes = LOGO_SHAPES.map((s) => s.id)
+  const validSymbols = LOGO_SYMBOLS.map((s) => s.id)
+
+  const styleRaw = str(l.style) as LogoStyle
+  const shapeRaw = str(l.shape) as LogoShape
+  const symbolRaw = str(l.symbol) as LogoSymbol
+
+  const visualTone = str(d.visualTone, str(legacyVisualTone, base.design.identity.visualTone))
+  const keyScreens = strArray(d.keyScreens)
+
+  return {
+    ...base.design,
+    letAgentDecide: false,
+    identity: {
+      visualTone,
+      references: str(d.references, base.design.identity.references),
+      themeSupport,
+      brandVoice: str(d.brandVoice, base.design.identity.brandVoice),
+    },
+    logo: {
+      ...baseLogo,
+      brandName: str(l.brandName, formatBrandName(projectName)),
+      tagline: str(l.tagline, baseLogo.tagline),
+      concept: str(l.concept, baseLogo.concept),
+      style: validStyles.includes(styleRaw) ? styleRaw : baseLogo.style,
+      shape: validShapes.includes(shapeRaw) ? shapeRaw : baseLogo.shape,
+      symbol: validSymbols.includes(symbolRaw) ? symbolRaw : baseLogo.symbol,
+      backgroundColor: validHex(l.backgroundColor, primaryColor),
+      accentColor: validHex(l.accentColor, accentColor),
+      includeWordmark: typeof l.includeWordmark === 'boolean' ? l.includeWordmark : baseLogo.includeWordmark,
+      usageNotes: str(l.usageNotes, baseLogo.usageNotes),
+    },
+    tokens: {
+      primaryColor,
+      accentColor,
+      surfaceStyle: str(d.surfaceStyle, base.design.tokens.surfaceStyle),
+      headingFont: str(d.headingFont, base.design.tokens.headingFont),
+      bodyFont: str(d.bodyFont, base.design.tokens.bodyFont),
+      borderRadius: str(d.borderRadius, base.design.tokens.borderRadius),
+    },
+    layout: {
+      navigationPattern: str(d.navigationPattern, base.design.layout.navigationPattern),
+      keyScreens: keyScreens.length > 0 ? keyScreens : base.design.layout.keyScreens,
+      responsiveness: str(d.responsiveness, base.design.layout.responsiveness),
+    },
+    componentsAndUx: {
+      keyComponents: str(d.keyComponents, base.design.componentsAndUx.keyComponents),
+      microinteractions: str(d.microinteractions, base.design.componentsAndUx.microinteractions),
+      accessibilityNotes: str(d.accessibilityNotes, base.design.componentsAndUx.accessibilityNotes),
+    },
+  }
+}
+
 export async function runFullPlanFromIdea(
   settings: AiSettings,
   idea: string,
@@ -442,7 +529,30 @@ Responda APENAS com um objeto JSON válido (sem comentários nem texto fora do J
   "dataModel": [{ "entity": "", "fields": "", "relations": "" }],
   "integrations": [{ "service": "", "purpose": "", "envVars": "" }],
   "adrs": [{ "code": "ADR-01", "title": "", "status": "Aceita", "context": "", "decision": "", "alternatives": "", "consequences": "" }],
-  "visualTone": ""
+  "design": {
+    "visualTone": "",
+    "references": "",
+    "themeSupport": "Automático (Claro/Escuro)",
+    "brandVoice": "",
+    "primaryColor": "#8b5cf6",
+    "accentColor": "#f97316",
+    "surfaceStyle": "",
+    "headingFont": "Plus Jakarta Sans",
+    "bodyFont": "Inter",
+    "borderRadius": "14px",
+    "navigationPattern": "",
+    "keyScreens": ["..."],
+    "keyComponents": "",
+    "microinteractions": "",
+    "logo": {
+      "brandName": "",
+      "tagline": "",
+      "concept": "",
+      "style": "gradient_badge",
+      "shape": "rounded_square",
+      "symbol": "layers"
+    }
+  }
 }`
 
   const user = `Gere um planejamento completo, pragmático e pronto para Vibe Coding em Docker para a seguinte ideia:\n\n${idea}`
@@ -602,13 +712,7 @@ Responda APENAS com um objeto JSON válido (sem comentários nem texto fora do J
         consequences: str(a.consequences),
       })),
     },
-    design: {
-      ...base.design,
-      identity: {
-        ...base.design.identity,
-        visualTone: str(json.visualTone, base.design.identity.visualTone),
-      },
-    },
+    design: parseDesignFromJson(json.design, json.visualTone, base, str(json.name, base.name)),
   }
 }
 
@@ -748,6 +852,62 @@ Sugira uma arquitetura enxuta, stack, dependências exatas, modelo de dados, int
         consequences: str(a.consequences),
       })),
     },
+  }
+}
+
+export async function runSuggestDesign(
+  settings: AiSettings,
+  project: SkaFoldProject,
+  options?: LlmCallOptions
+): Promise<Partial<SkaFoldProject>> {
+  const system = `Você é Product Designer & Brand Designer Sênior. Retorne APENAS JSON válido em Português do Brasil no formato:
+{
+  "visualTone": "",
+  "references": "",
+  "themeSupport": "Automático (Claro/Escuro)",
+  "brandVoice": "",
+  "primaryColor": "#8b5cf6",
+  "accentColor": "#f97316",
+  "surfaceStyle": "",
+  "headingFont": "Plus Jakarta Sans",
+  "bodyFont": "Inter",
+  "borderRadius": "14px",
+  "navigationPattern": "",
+  "keyScreens": ["..."],
+  "responsiveness": "",
+  "keyComponents": "",
+  "microinteractions": "",
+  "accessibilityNotes": "",
+  "logo": {
+    "brandName": "",
+    "tagline": "",
+    "concept": "",
+    "style": "gradient_badge",
+    "shape": "rounded_square",
+    "symbol": "layers",
+    "backgroundColor": "#8b5cf6",
+    "accentColor": "#f97316",
+    "usageNotes": ""
+  }
+}
+Valores válidos para logo.style: gradient_badge, minimal_geo, monogram, tech_grid, organic_emblem.
+Valores válidos para logo.shape: rounded_square, squircle, circle, hexagon, shield.
+Valores válidos para logo.symbol: layers, spark, rocket, bolt, cube, hexagon, code, compass, shield, pulse, flame, monogram.`
+
+  const user = `Crie a identidade visual completa e o conceito + especificações do logo SVG para o projeto "${project.name}":
+Resumo: ${project.summary || project.prd.vision.oneLiner}
+Problema: ${project.brd.problem.description}
+Público-alvo: ${project.prd.vision.targetAudience}
+Features: ${project.prd.features.map((f) => `${f.code} ${f.name}`).join('; ')}
+Requisitos: ${project.prd.requirements.map((r) => `${r.code} ${r.title}`).join('; ')}
+
+Escolha cores hexadecimais harmônicas com o domínio do produto, tipografia moderna, telas-chave coerentes e um logo memorável.`
+
+  const raw = await callLlm(settings, system, user, { ...options, expectJson: true })
+  const json = extractJsonObject(raw)
+
+  return {
+    design: parseDesignFromJson(json, json.visualTone, project, project.name),
   }
 }
 

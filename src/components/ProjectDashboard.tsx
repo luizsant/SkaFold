@@ -34,7 +34,7 @@ const DOC_CARDS: { key: DocKey; label: string; phase: PhaseId }[] = [
   { key: 'prd', label: 'PRD · Produto', phase: 'oque' },
   { key: 'constituicao', label: 'Diretrizes', phase: 'regras' },
   { key: 'trd', label: 'TRD · Arquitetura', phase: 'como' },
-  { key: 'design', label: 'UI · Interface', phase: 'visual' },
+  { key: 'design', label: 'UI · Visual & Logo', phase: 'visual' },
 ]
 
 function formatDateTime(iso: string | null): string {

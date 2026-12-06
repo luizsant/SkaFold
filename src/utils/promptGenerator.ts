@@ -8,6 +8,14 @@ import {
   generateErMermaid,
   generateTraceabilityMermaid,
 } from './diagramGenerator'
+import {
+  generateLogoIconSvg,
+  generateLogoLockupSvg,
+  getSafeLogo,
+  LOGO_SHAPES,
+  LOGO_STYLES,
+  LOGO_SYMBOLS,
+} from './logoGenerator'
 
 function clean(val?: string | null, fallback = '_Não informado_'): string {
   return val && val.trim().length > 0 ? val.trim() : fallback
@@ -310,21 +318,27 @@ ${adrsMd}
 
 export function generateDesignMarkdown(project: SkaFoldProject): string {
   const { design } = project
+  const logo = getSafeLogo(design, project.name)
+  const styleLabel = LOGO_STYLES.find((s) => s.id === logo.style)?.label ?? logo.style
+  const shapeLabel = LOGO_SHAPES.find((s) => s.id === logo.shape)?.label ?? logo.shape
+  const symbolLabel = LOGO_SYMBOLS.find((s) => s.id === logo.symbol)?.label ?? logo.symbol
+  const iconSvg = generateLogoIconSvg(logo, project.name, 'brand-icon')
 
   if (design.letAgentDecide) {
-    return `# 05 · Design Spec — Diretrizes Visuais (${project.name})
+    return `# 05 · Design Spec — Visual, Logo & Experiência (${project.name})
 
-> Modo selecionado: **Autonomia total do agente de IA** (o usuário optou por deixar o agente definir a direção visual).
+> Modo selecionado: **Autonomia total do agente de IA** (o usuário optou por deixar o agente definir a direção visual e a marca).
 
 ## Diretrizes mínimas obrigatórias
 - Crie uma interface moderna, limpa, coerente e de alta legibilidade, alinhada ao domínio do projeto.
+- Crie um logo vetorial limpo em \`public/logo.svg\` e \`public/favicon.svg\` coerente com o nome **${logo.brandName || project.name}**.
 - Suporte tema claro/escuro (ou dark-first elegante) com contraste mínimo WCAG AA.
 - Garanta layout responsivo (desktop e mobile >= 360px), estados de loading/empty/erro bem tratados e hierarquia tipográfica clara.
 - Documente brevemente os tokens escolhidos no CSS (cores, tipografia, bordas e espaçamentos).
 `
   }
 
-  return `# 05 · Design Spec — Visual & Experiência (${project.name})
+  return `# 05 · Design Spec — Visual, Logo & Experiência (${project.name})
 
 > Status: **${project.docsMeta.design.status}** · Versão: **${project.docsMeta.design.version}**
 
@@ -334,7 +348,21 @@ export function generateDesignMarkdown(project: SkaFoldProject): string {
 - **Suporte a tema:** ${design.identity.themeSupport}
 - **Voz e microcopy:** ${clean(design.identity.brandVoice)}
 
-## 5.2 Design Tokens
+## 5.2 Logo & Identidade de Marca
+- **Nome da marca:** ${clean(logo.brandName)}
+- **Tagline / Slogan:** ${clean(logo.tagline, '_Sem slogan definido_')}
+- **Conceito do logo:** ${clean(logo.concept, 'Símbolo vetorial limpo e moderno alinhado à paleta do produto')}
+- **Estilo / Moldura / Símbolo:** ${styleLabel} · ${shapeLabel} · ${symbolLabel}
+- **Cores do logo:** Principal \`${clean(logo.backgroundColor)}\` · Destaque \`${clean(logo.accentColor)}\`
+- **Wordmark horizontal:** ${logo.includeWordmark ? 'Sim (ícone + nome da marca)' : 'Não (apenas ícone/símbolo)'}
+- **Regras de aplicação:** ${clean(logo.usageNotes)}
+
+### Logo Base Vetorial (\`public/favicon.svg\` / \`public/logo.svg\`)
+\`\`\`svg
+${iconSvg}
+\`\`\`
+
+## 5.3 Design Tokens
 - **Cor primária:** \`${clean(design.tokens.primaryColor)}\`
 - **Cor de destaque:** \`${clean(design.tokens.accentColor)}\`
 - **Estilo de superfícies:** ${clean(design.tokens.surfaceStyle)}
@@ -342,14 +370,14 @@ export function generateDesignMarkdown(project: SkaFoldProject): string {
 - **Fonte de corpo:** ${clean(design.tokens.bodyFont)}
 - **Bordas / Raio:** ${clean(design.tokens.borderRadius)}
 
-## 5.3 Layout & Telas-chave
+## 5.4 Layout & Telas-chave
 - **Navegação:** ${clean(design.layout.navigationPattern)}
 - **Responsividade:** ${clean(design.layout.responsiveness)}
 
 ### Telas principais
 ${bulletList(design.layout.keyScreens)}
 
-## 5.4 Componentes, Microinterações & Acessibilidade
+## 5.5 Componentes, Microinterações & Acessibilidade
 - **Componentes-chave:** ${clean(design.componentsAndUx.keyComponents)}
 - **Microinterações:** ${clean(design.componentsAndUx.microinteractions)}
 - **Acessibilidade:** ${clean(design.componentsAndUx.accessibilityNotes)}
@@ -542,7 +570,7 @@ ${generateSkillsMarkdown(project)}
 ## Plano Ordenado de Execução (Comece Agora)
 1. **Fundação & Ambiente:** Criar a estrutura de pastas do TRD, instalar **somente** as dependências aprovadas, configurar tipagem estrita e arquivos Docker (\`Dockerfile\`, \`docker-compose.yml\`).
 ${buildSteps}
-${mvpFeatures.length + 2}. **Polimento Visual & Acessibilidade:** Aplicar o Design Spec (ou a direção visual definida), tratar estados de loading/vazio/erro e responsividade.
+${mvpFeatures.length + 2}. **Polimento Visual, Logo & Acessibilidade:** Aplicar o Design Spec (tokens, cores, tipografia), instalar o logo em \`public/logo.svg\` e \`public/favicon.svg\`, tratar estados de loading/vazio/erro e responsividade.
 ${mvpFeatures.length + 3}. **Verificação & Definição de Pronto (DoD):** Rodar checagem de tipos, build de produção, testes e validar o container Docker. Ao concluir, entregue um relatório conciso com: o que foi construído, comandos para rodar e lista de RFs verificados.
 `
 }
@@ -582,6 +610,19 @@ export async function exportProjectZip(project: SkaFoldProject): Promise<void> {
     prompts.file('03-prompt-constituicao.md', generatePhasePrompt(project, 'constituicao'))
     prompts.file('04-prompt-trd.md', generatePhasePrompt(project, 'trd'))
     prompts.file('05-prompt-design.md', generatePhasePrompt(project, 'design'))
+  }
+
+  // Brand SVG assets (logo + favicon)
+  const logo = getSafeLogo(project.design, project.name)
+  const publicDir = root.folder('public')
+  if (publicDir) {
+    publicDir.file('favicon.svg', generateLogoIconSvg(logo, project.name, 'favicon'))
+    publicDir.file(
+      'logo.svg',
+      logo.includeWordmark
+        ? generateLogoLockupSvg(logo, project.name, project.design.identity.themeSupport === 'Light-first' ? 'light' : 'dark', 'logo')
+        : generateLogoIconSvg(logo, project.name, 'logo')
+    )
   }
 
   root.file('skafold-project.json', JSON.stringify(project, null, 2))
