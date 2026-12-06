@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Exact SkaFold tokens: #0c0a14 (obsidian), #8b5cf6/#a78bfa (purple), #f97316 (orange), #34d399 (emerald) -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#0c0a14" stroke="#8b5cf6" stroke-width="3" />
+
+  <!-- Top layer: pure Royal Purple (brand dominant) -->
+  <path
+    d="M32 13L50 22.5L32 32L14 22.5L32 13Z"
+    fill="#8b5cf6"
+    stroke="#b794f4"
+    stroke-width="1.5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Middle layer: pure Sunset Orange -->
+  <path
+    d="M14 33L32 42.5L50 33"
+    stroke="#f97316"
+    stroke-width="4.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Bottom layer: pure Emerald Green -->
+  <path
+    d="M14 42.5L32 52L50 42.5"
+    stroke="#34d399"
+    stroke-width="4.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

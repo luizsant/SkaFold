@@ -1,0 +1,21 @@
+services:
+  skafold:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: skafold-web
+    ports:
+      - "${SKAFOLD_PORT:-3400}:80"
+    restart: unless-stopped
+
+  skafold-dev:
+    image: node:22-alpine
+    container_name: skafold-dev
+    working_dir: /app
+    profiles: ["dev"]
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: sh -c "npm install && npm run dev"
