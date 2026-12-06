@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Bot, CheckCircle2, KeyRound, Loader2, Sparkles, Wand2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Bot, CheckCircle2, KeyRound, Loader2, RefreshCw, Sparkles, Square, Wand2, X } from 'lucide-react'
 import { createId } from '../data/presets'
 import { SkaFoldProject } from '../types/project'
 import {
@@ -7,6 +7,9 @@ import {
   AiProvider,
   AiSettings,
   DEFAULT_MODELS,
+  LlmProgress,
+  OllamaModelInfo,
+  fetchOllamaModels,
   loadAiSettings,
   runAuditPlan,
   runFullPlanFromIdea,
@@ -39,6 +42,20 @@ const OPENROUTER_SUGGESTIONS = [
   'meta-llama/llama-3.3-70b-instruct:free',
 ]
 
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  const gb = bytes / (1024 ** 3)
+  if (gb >= 1) return `${gb.toFixed(1)} GB`
+  return `${Math.round(bytes / (1024 ** 2))} MB`
+}
+
+function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
+  const min = Math.floor(totalSec / 60)
+  const sec = totalSec % 60
+  return min > 0 ? `${min}m ${String(sec).padStart(2, '0')}s` : `${sec}s`
+}
+
 export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStudioModalProps) {
   const [settings, setSettings] = useState<AiSettings>(loadAiSettings)
   const [action, setAction] = useState<AiAction>('full_plan')
@@ -47,6 +64,51 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [auditResult, setAuditResult] = useState<string | null>(null)
+  const [progress, setProgress] = useState<LlmProgress | null>(null)
+  const [elapsedMs, setElapsedMs] = useState(0)
+
+  const [ollamaModels, setOllamaModels] = useState<OllamaModelInfo[]>([])
+  const [ollamaStatus, setOllamaStatus] = useState<'idle' | 'checking' | 'online' | 'offline'>('idle')
+  const [ollamaStatusMsg, setOllamaStatusMsg] = useState<string | null>(null)
+
+  const abortRef = useRef<AbortController | null>(null)
+  const runStartRef = useRef<number>(0)
+
+  const refreshOllamaModels = useCallback(async (baseUrl: string) => {
+    setOllamaStatus('checking')
+    setOllamaStatusMsg(null)
+    try {
+      const models = await fetchOllamaModels(baseUrl)
+      setOllamaModels(models)
+      setOllamaStatus('online')
+    } catch (err) {
+      setOllamaModels([])
+      setOllamaStatus('offline')
+      setOllamaStatusMsg(err instanceof Error ? err.message : 'Ollama indisponível.')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open || settings.provider !== 'ollama') return
+    const timer = window.setTimeout(() => {
+      void refreshOllamaModels(settings.baseUrl)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [open, settings.provider, settings.baseUrl, refreshOllamaModels])
+
+  useEffect(() => {
+    if (!loading) return
+    const interval = window.setInterval(() => {
+      setElapsedMs(Date.now() - runStartRef.current)
+    }, 500)
+    return () => window.clearInterval(interval)
+  }, [loading])
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
 
   if (!open) return null
 
@@ -64,15 +126,33 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
     })
   }
 
+  const handleCancel = () => {
+    abortRef.current?.abort()
+  }
+
   const handleRun = async () => {
     setError(null)
     setSuccessMsg(null)
     setAuditResult(null)
+    setProgress(null)
+    setElapsedMs(0)
+    runStartRef.current = Date.now()
     setLoading(true)
+
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    const callOptions = {
+      signal: controller.signal,
+      onProgress: (p: LlmProgress) => {
+        setProgress(p)
+        setElapsedMs(p.elapsedMs)
+      },
+    }
 
     try {
       if (action === 'audit_plan') {
-        const report = await runAuditPlan(settings, project)
+        const report = await runAuditPlan(settings, project, callOptions)
         setAuditResult(report)
         return
       }
@@ -82,11 +162,11 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
         if (idea.trim().length < 10) {
           throw new Error('Descreva sua ideia com pelo menos uma frase clara antes de gerar o planejamento.')
         }
-        patch = await runFullPlanFromIdea(settings, idea.trim(), project)
+        patch = await runFullPlanFromIdea(settings, idea.trim(), project, callOptions)
       } else if (action === 'suggest_prd') {
-        patch = await runSuggestPrd(settings, project)
+        patch = await runSuggestPrd(settings, project, callOptions)
       } else {
-        patch = await runSuggestTrd(settings, project)
+        patch = await runSuggestTrd(settings, project, callOptions)
       }
 
       onUpdateProject((prev) => ({
@@ -109,11 +189,25 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
         'Planejamento preenchido com sucesso! Um Checkpoint automático de segurança foi salvo antes da alteração.'
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha ao consultar o provedor de IA.')
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setError('Execução cancelada.')
+      } else {
+        setError(err instanceof Error ? err.message : 'Falha ao consultar o provedor de IA.')
+      }
     } finally {
+      abortRef.current = null
       setLoading(false)
     }
   }
+
+  const selectedModelMissingInOllama =
+    settings.provider === 'ollama' &&
+    ollamaStatus === 'online' &&
+    ollamaModels.length > 0 &&
+    !ollamaModels.some((m) => m.name === settings.model.trim())
+
+  const totalTokens = (progress?.tokens ?? 0) + (progress?.thinkingTokens ?? 0)
+  const tokensPerSec = elapsedMs > 1500 && totalTokens > 0 ? totalTokens / (elapsedMs / 1000) : 0
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
@@ -214,6 +308,98 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
             </div>
           </div>
 
+          {settings.provider === 'ollama' && (
+            <div className="space-y-2.5 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full"
+                    style={{
+                      background:
+                        ollamaStatus === 'online'
+                          ? 'var(--success)'
+                          : ollamaStatus === 'offline'
+                            ? 'var(--danger)'
+                            : 'var(--warn)',
+                    }}
+                  />
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {ollamaStatus === 'checking' && 'Verificando Ollama local...'}
+                    {ollamaStatus === 'online' &&
+                      (ollamaModels.length > 0
+                        ? `Ollama online · ${ollamaModels.length} ${ollamaModels.length === 1 ? 'modelo instalado' : 'modelos instalados'}`
+                        : 'Ollama online · nenhum modelo instalado (rode ollama pull)')}
+                    {ollamaStatus === 'offline' && 'Ollama inacessível'}
+                    {ollamaStatus === 'idle' && 'Aguardando verificação do Ollama'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refreshOllamaModels(settings.baseUrl)}
+                  disabled={ollamaStatus === 'checking'}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer hover:opacity-85 disabled:opacity-50"
+                  style={{
+                    background: 'var(--bg-input)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <RefreshCw className={`w-3 h-3 ${ollamaStatus === 'checking' ? 'animate-spin' : ''}`} />
+                  Detectar modelos
+                </button>
+              </div>
+
+              {ollamaStatus === 'offline' && ollamaStatusMsg && (
+                <div className="text-[11px]" style={{ color: 'var(--danger)' }}>
+                  {ollamaStatusMsg}
+                </div>
+              )}
+
+              {ollamaModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {ollamaModels.map((m) => {
+                    const active = settings.model.trim() === m.name
+                    const sizeLabel = formatBytes(m.sizeBytes)
+                    return (
+                      <button
+                        key={m.name}
+                        type="button"
+                        onClick={() => updateSettings({ model: m.name })}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono border cursor-pointer"
+                        style={{
+                          background: active ? 'var(--accent-soft)' : 'var(--bg-input)',
+                          borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                          color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                        }}
+                      >
+                        {m.name}
+                        {sizeLabel ? ` · ${sizeLabel}` : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {selectedModelMissingInOllama && (
+                <div className="text-[11px]" style={{ color: 'var(--warn)' }}>
+                  O modelo <code className="font-mono">{settings.model}</code> não aparece na lista local. Clique em um dos modelos instalados acima.
+                </div>
+              )}
+
+              <label className="flex items-start gap-2 text-[11px] cursor-pointer select-none pt-0.5">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-purple-500 cursor-pointer"
+                  checked={!settings.ollamaThink}
+                  onChange={(e) => updateSettings({ ollamaThink: !e.target.checked })}
+                />
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>Modo rápido (desativar raciocínio / thinking)</strong> — recomendado para modelos como Qwen3/3.5 responderem direto em JSON sem gastar milhares de tokens pensando.
+                </span>
+              </label>
+            </div>
+          )}
+
           {settings.provider === 'openrouter' && (
             <div className="space-y-1.5 pt-1">
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -295,6 +481,48 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
           </div>
         )}
 
+        {loading && (
+          <div
+            className="rounded-xl p-3.5 text-xs border space-y-2"
+            style={{
+              background: 'var(--bg-input)',
+              borderColor: 'var(--accent-border)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-semibold" style={{ color: 'var(--accent)' }}>
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>
+                  {settings.provider !== 'ollama'
+                    ? 'Aguardando resposta do provedor...'
+                    : !progress || progress.phase === 'connecting'
+                      ? 'Conectando ao Ollama e processando prompt...'
+                      : progress.phase === 'thinking'
+                        ? `Modelo raciocinando (${progress.thinkingTokens} tokens)...`
+                        : `Gerando resposta (${progress.tokens} tokens)...`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {tokensPerSec > 0 && <span>{tokensPerSec.toFixed(1)} t/s</span>}
+                <span>{formatElapsed(elapsedMs)}</span>
+              </div>
+            </div>
+
+            {progress?.preview && (
+              <pre
+                className="rounded-lg p-2.5 text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-28 overflow-y-auto border font-mono"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {progress.preview}
+              </pre>
+            )}
+          </div>
+        )}
+
         {error && (
           <div
             className="rounded-xl p-3 text-xs border"
@@ -330,12 +558,28 @@ export function AiStudioModal({ open, onClose, project, onUpdateProject }: AiStu
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          <button type="button" onClick={onClose} className="sk-btn-ghost text-xs">
-            Fechar
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="sk-btn-ghost text-xs inline-flex items-center gap-1.5"
+              style={{ color: 'var(--danger)' }}
+            >
+              <Square className="w-3.5 h-3.5" />
+              Cancelar
+            </button>
+          ) : (
+            <button type="button" onClick={onClose} className="sk-btn-ghost text-xs">
+              Fechar
+            </button>
+          )}
           <button type="button" onClick={handleRun} disabled={loading} className="sk-btn-primary text-xs">
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {loading ? 'Processando com IA...' : 'Executar Assistente IA'}
+            {loading
+              ? progress && progress.tokens > 0
+                ? `Gerando (${progress.tokens} tokens)...`
+                : 'Processando com IA...'
+              : 'Executar Assistente IA'}
           </button>
         </div>
       </div>
